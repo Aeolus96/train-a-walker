@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evolve a Walker</title>
+<meta name="description" content="A landscape, touch-first evolution game: drag bones out of joints to build a creature with motors and locked joints, then watch a genetic algorithm teach it to walk across flat ground, hills, stairs or rubble. Two dozen creatures try at once, feet kick up dust as they land, records set off confetti, and evolution keeps running while you edit or switch tabs. An evolution sandbox built on planck.js physics.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e3b2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Walker">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..900&display=swap">
+<style>
+:root{--bg:#0e3b2c;--panel:#0b2f23;--cream:#f1e8d2;--muted:#a9c7b8;--coral:#ff7f50;--sun:#ffd166;--ink:#0b1f18;
+  --glass:rgba(8,30,22,.86);--line:rgba(241,232,210,.14);--chip:rgba(241,232,210,.1);
+  --sT:env(safe-area-inset-top,0px);--sB:env(safe-area-inset-bottom,0px);--sL:env(safe-area-inset-left,0px);--sR:env(safe-area-inset-right,0px);
+  --btn:clamp(42px,6.2vh,52px);
+  font-family:Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--cream);-webkit-user-select:none;user-select:none;overscroll-behavior:none;-webkit-touch-callout:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* Every control has one fixed home:
+   top left: menu  ·  top middle: score  ·  top right: run controls
+   bottom: tools for whatever you are doing now */
+.b{height:var(--btn);min-width:var(--btn);padding:0 12px;border-radius:14px;background:var(--glass);border:1px solid var(--line);
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;font-size:15px;white-space:nowrap;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:transform .08s}
+.b:active{transform:scale(.94)}
+.b[aria-pressed=true]{background:var(--cream);color:var(--ink);border-color:var(--cream)}
+#bar > div > .b[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:var(--ink)}
+.b.hot{background:var(--coral);color:var(--ink);border-color:var(--coral);font-weight:900}
+.b.icon{padding:0}
+
+#menuBtn{position:fixed;top:calc(var(--sT) + 10px);left:calc(var(--sL) + 10px)}
+#cluster{position:fixed;top:calc(var(--sT) + 10px);right:calc(var(--sR) + 10px);display:flex;gap:8px}
+#speed{min-width:calc(var(--btn) * 1.3);font-variant-numeric:tabular-nums}
+
+#score{position:fixed;top:calc(var(--sT) + 10px);left:50%;transform:translateX(-50%);height:var(--btn);display:flex;align-items:center;gap:16px;
+  padding:0 16px;border-radius:14px;background:var(--glass);border:1px solid var(--line);overflow:hidden;white-space:nowrap}
+#score div{line-height:1.05}
+#score small{display:block;font-size:10px;color:var(--muted);font-weight:700}
+#score b{font-size:clamp(15px,2.4vh,19px);font-variant-numeric:tabular-nums;font-weight:850}
+#score b.best{color:var(--sun)}
+#score .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--coral);width:0}
+body.edit #score{opacity:.55}
+
+#bar{position:fixed;left:0;right:0;bottom:calc(var(--sB) + 10px);display:flex;justify-content:center;pointer-events:none;padding:0 calc(var(--sR) + 10px) 0 calc(var(--sL) + 10px)}
+#bar > div{display:flex;gap:8px;align-items:center;pointer-events:auto;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:2px}
+.sep{width:1px;height:calc(var(--btn) * .6);background:var(--line);flex:none;margin:0 2px}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:16px;background:var(--glass);border:1px solid var(--line);flex:none}
+.seg .b{background:transparent;border-color:transparent;height:calc(var(--btn) - 8px);backdrop-filter:none;-webkit-backdrop-filter:none}
+.seg .b[aria-pressed=true]{background:var(--cream);color:var(--ink)}
+#watchLabel{font-weight:700;font-size:15px;padding:0 6px;color:var(--cream)}
+
+#hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sB) + var(--btn) + 22px);font-size:14px;font-weight:700;
+  background:rgba(8,30,22,.7);padding:6px 12px;border-radius:10px;color:var(--cream);pointer-events:none;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#hint:empty{display:none}
+
+.tray{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sB) + var(--btn) + 22px);display:flex;gap:8px;padding:8px;border-radius:16px;
+  background:var(--glass);border:1px solid var(--line);max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.card{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;width:92px;padding:6px;border-radius:12px;background:var(--chip);font-size:13px;font-weight:750}
+.card canvas{width:72px;height:42px}
+.card small{font-size:11px;color:var(--muted);font-weight:650}
+.card:active{transform:scale(.95)}
+.tray .empty{padding:8px 12px;color:var(--muted);font-size:14px}
+
+/* Menu: slides out from the top-left corner */
+#menu{position:fixed;top:0;left:0;bottom:0;width:min(340px,86vw);background:var(--panel);border-right:1px solid var(--line);z-index:10;
+  transform:translateX(-102%);transition:transform .22s ease;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;
+  padding:calc(var(--sT) + 12px) 16px calc(var(--sB) + 20px) calc(var(--sL) + 16px)}
+body.menu-open #menu{transform:none}
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
+body.menu-open #scrim{opacity:1;pointer-events:auto}
+#menu .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+#menu h2{margin:0;font-size:22px;font-weight:900;font-stretch:112%}
+#menu h3{margin:0 0 8px;font-size:14px;font-weight:800}
+#menu section{border-top:1px solid var(--line);padding:12px 0}
+#menu section:first-of-type{border-top:0}
+#menu p{margin:6px 0 0;font-size:13px;line-height:1.4;color:#cfe0d6}
+#menu .lbl{font-size:12px;color:var(--muted);font-weight:700;margin:10px 0 5px}
+#menu .seg{display:flex;width:100%}
+#menu .seg .b{flex:1;padding:0 4px;font-size:14px}
+#menu input[type=range]{width:100%;accent-color:var(--sun);height:32px;margin:0}
+#powerVal{float:right;color:var(--cream)}
+#chart{width:100%;height:110px;display:block}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-top:4px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:8px}
+.nums div{font-size:12px;color:var(--muted);font-weight:650}
+.nums b{display:block;font-size:18px;color:var(--cream);font-variant-numeric:tabular-nums}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 0;font-size:14px;font-weight:650;line-height:1.3}
+.sw span:last-child{width:46px;height:28px;border-radius:14px;background:rgba(241,232,210,.2);position:relative;flex:none;transition:background .2s}
+.sw span:last-child::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--cream);transition:transform .2s}
+.sw[aria-checked=true] span:last-child{background:var(--coral)}
+.sw[aria-checked=true] span:last-child::after{transform:translateX(18px)}
+.danger{width:100%;height:46px;border-radius:12px;background:rgba(255,92,72,.18);color:#ffb3a6;font-weight:800}
+
+/* Dialog */
+#dialog{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.45);padding:16px}
+#dialog .box{background:var(--cream);color:var(--ink);border-radius:18px;padding:18px 18px 14px;width:min(440px,100%);box-shadow:0 10px 40px rgba(0,0,0,.4)}
+#dialog h4{margin:0 0 6px;font-size:20px;font-weight:900;font-stretch:110%}
+#dialog p{margin:0 0 14px;font-size:15px;line-height:1.4;color:#33443c}
+#dialog .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#dialog .btns .b{background:#e3d9c0;color:var(--ink);border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+#dialog .btns #bar > div > .b[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:var(--ink)}
+.b.hot{background:var(--coral)}
+
+#toast{position:fixed;left:50%;top:calc(var(--sT) + var(--btn) + 20px);transform:translateX(-50%);z-index:8;background:var(--cream);color:var(--ink);
+  padding:9px 16px;border-radius:12px;font-weight:750;font-size:15px;max-width:min(92vw,560px);text-align:center;pointer-events:none;transition:opacity .3s;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+#toast:empty{display:none}
+#toast.hide{opacity:0}
+
+#rotate{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;place-items:center;text-align:center;padding:24px}
+#rotate svg{width:84px;height:84px;stroke:var(--cream);fill:none;stroke-width:2.5;animation:turn 2.4s ease-in-out infinite}
+#rotate h2{font-size:24px;font-weight:900;margin:18px 0 6px;font-stretch:112%}
+#rotate p{margin:0;color:var(--muted);font-size:15px}
+body.portrait #rotate{display:grid}
+@keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+
+@media (max-height:430px){.b{font-size:14px;padding:0 10px}.b .lbl{display:none}#score{gap:12px;padding:0 12px}}
+@media (max-width:760px){.b .lbl{display:none}}
+@media (prefers-reduced-motion:reduce){#menu,#scrim,#toast,.b{transition:none}#rotate svg{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<button class="b icon" id="menuBtn" aria-label="Menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+
+<div id="score" aria-live="polite">
+  <div><small>Generation</small><b id="s-gen">1</b></div>
+  <div><small id="s-now-l">Leader</small><b id="s-now">0.0 m</b></div>
+  <div><small id="s-best-l">Best</small><b id="s-best" class="best">–</b></div>
+  <i class="prog" id="prog"></i>
+</div>
+
+<div id="cluster">
+  <button class="b" id="editBtn"><svg class="i" viewBox="0 0 24 24" id="editIcon"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg><span class="lbl" id="editTxt">Edit</span></button>
+  <button class="b icon" id="playBtn" aria-label="Pause"><svg class="i" viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button class="b" id="speed" aria-label="Speed">1×</button>
+  <button class="b icon" id="fsBtn" aria-label="Full screen"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<div id="hint"></div>
+
+<div class="tray" id="recordsTray" hidden></div>
+<div class="tray" id="shapesTray" hidden></div>
+
+<nav id="bar">
+  <div id="bar-run">
+    <button class="b" id="recordsBtn" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0z"/><path d="M7 6H4a3 3 0 003 4M17 6h3a3 3 0 01-3 4"/></svg><span class="lbl">Records</span></button>
+    <div class="seg" id="groundSeg" role="group" aria-label="Ground">
+      <button class="b" data-v="Flat">Flat</button><button class="b" data-v="Hills">Hills</button><button class="b" data-v="Stairs">Stairs</button><button class="b" data-v="Rubble">Rubble</button>
+    </div>
+    <button class="b" id="crowdBtn" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c1-4 4-5 6-5s5 1 6 5M12 18c1-2 2.5-3 4-3 2 0 5 1 6 5"/></svg><span class="lbl">Crowd</span></button>
+    <button class="b" id="camBtn" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M12 3v4M12 17v4"/><circle cx="12" cy="12" r="4"/></svg><span class="lbl" id="camTxt">Follow</span></button>
+  </div>
+  <div id="bar-watch" hidden>
+    <span id="watchLabel"></span>
+    <button class="b hot" id="backBtn">Back to the crowd</button>
+  </div>
+  <div id="bar-edit" hidden>
+    <div class="seg" id="toolSeg" role="group" aria-label="Tools">
+      <button class="b" data-tool="build" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><path d="M8 16l9-9"/><path d="M14 5h5v5"/></svg><span class="lbl">Build</span></button>
+      <button class="b" data-tool="move"><svg class="i" viewBox="0 0 24 24"><path d="M9 11V5a1.5 1.5 0 013 0v5M12 10V4a1.5 1.5 0 013 0v6M15 10V6a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2.5-4a1.6 1.6 0 012.6-1.8L9 13"/></svg><span class="lbl">Move</span></button>
+      <button class="b" data-tool="erase"><svg class="i" viewBox="0 0 24 24"><path d="M7 20h11M5.5 14.5l8-8 5 5-6 6H9z"/></svg><span class="lbl">Erase</span></button>
+      <button class="b" data-tool="joint"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12V6.5"/><circle cx="12" cy="12" r="1.5"/></svg><span class="lbl">Joint</span></button>
+    </div>
+    <span class="sep"></span>
+    <button class="b icon" id="undoBtn" aria-label="Undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <button class="b icon" id="redoBtn" aria-label="Redo"><svg class="i" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+    <span class="sep"></span>
+    <button class="b" id="shapesBtn" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="lbl">Shapes</span></button>
+    <button class="b" id="clearBtn"><span>Clear</span></button>
+  </div>
+</nav>
+
+<div id="scrim"></div>
+<aside id="menu" aria-label="Menu" aria-hidden="true">
+  <div class="top"><h2>Menu</h2><button class="b icon" id="menuClose" aria-label="Close menu"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <section>
+    <h3>Progress on <span id="m-terrain">Flat</span></h3>
+    <canvas id="chart"></canvas>
+    <div class="legend"><span><i style="background:#ffd166"></i>Best each generation</span><span><i style="background:#7fb59d"></i>Average</span></div>
+    <div class="nums">
+      <div>Generations<b id="n-gen">0</b></div>
+      <div>Best here<b id="n-best">–</b></div>
+      <div>Last average<b id="n-avg">–</b></div>
+      <div>Pace<b id="n-pace">–</b></div>
+    </div>
+  </section>
+  <section>
+    <h3>Evolution</h3>
+    <div class="lbl">Creatures per generation</div>
+    <div class="seg" data-setting="pop"><button class="b" data-v="12">12</button><button class="b" data-v="24">24</button><button class="b" data-v="40">40</button></div>
+    <div class="lbl">Mutation</div>
+    <div class="seg" data-setting="rate"><button class="b" data-v="0.5">Gentle</button><button class="b" data-v="1">Normal</button><button class="b" data-v="2">Wild</button></div>
+    <div class="lbl">Time per generation</div>
+    <div class="seg" data-setting="round"><button class="b" data-v="8">8 s</button><button class="b" data-v="12">12 s</button><button class="b" data-v="20">20 s</button></div>
+    <div class="lbl">Motor power <b id="powerVal">70%</b></div>
+    <input type="range" id="power" min="10" max="100" step="5" value="70" aria-label="Motor power">
+    <p>The most power any creature's motors can have. Each creature evolves its own share of it. Jumping usually needs 80% or more. Changes apply from the next generation.</p>
+  </section>
+  <section>
+    <button class="sw" role="switch" data-setting="background" aria-checked="true"><span>Keep evolving while this tab is hidden</span><span></span></button>
+    <p id="bgNote">Computers keep going in the background. Phones pause when you switch apps. Progress is saved after every generation.</p>
+    <p id="iosTip" hidden>For full screen on iPhone, tap Share, then Add to Home Screen, and open it from there.</p>
+  </section>
+  <section>
+    <button class="danger" id="resetBtn">Clear progress and start over</button>
+  </section>
+</aside>
+
+<div id="dialog" hidden role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="box"><h4 id="dlgTitle"></h4><p id="dlgText"></p><div class="btns" id="dlgBtns"></div></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<div id="rotate"><div>
+  <svg viewBox="0 0 64 64"><rect x="20" y="6" width="24" height="44" rx="5"/><path d="M29 44h6"/></svg>
+  <h2>Turn your device sideways</h2>
+  <p>Evolve a Walker plays in landscape.</p>
+</div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
